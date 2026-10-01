@@ -274,7 +274,7 @@ const CSV_CACHE_KEY = "sp500_constituents_cache";
 // 예: 2026년 9월 첫 스키마 변경 = "26.9.0", 같은 달에 또 바뀌면 "26.9.1", 다음 달 첫 변경은 "26.10.0".
 // 비교는 항상 단순 일치(===) 여부만 보므로(다르면 무조건 폐기 후 재조회), 정렬 가능성보다는
 // "지금 몇 번째 스키마인지" 코드만 보고 바로 알아볼 수 있게 하는 데 의미가 있습니다.
-const CSV_SCHEMA_VERSION = "26.9.1"; // 26.9.0 → 클래스 A/B/C 중복 제거(dedupShareClasses) 추가로 올림
+const CSV_SCHEMA_VERSION = "26.9.2"; // 26.9.1 → 그룹별 mergedTickers 필드 추가(클래스 시총 합산용)로 올림
 const CSV_TTL_MS = 24 * 60 * 60 * 1000; // 24시간
 
 document.getElementById('proxy-url-note').textContent = `${PROXY_BASE}?country=us&market=ALL&pages=${LIVE_PAGES}`;
@@ -336,9 +336,15 @@ function dedupShareClasses(constituents) {
   }
   const result = [];
   for (const group of byCik.values()) {
-    if (group.length === 1) { result.push(group[0]); continue; }
+    if (group.length === 1) {
+      result.push({ ...group[0], mergedTickers: [group[0].ticker] });
+      continue;
+    }
     const classA = group.find(c => /\(Class A\)/i.test(c.name || ''));
-    result.push(classA || group[0]);
+    const primary = classA || group[0];
+    // 대표(Class A) 1개만 박스로 남기되, 그룹에 속한 티커 전체를 기억해둬서
+    // 나중에 실시간 시총을 합산할 때 씁니다.
+    result.push({ ...primary, mergedTickers: group.map(c => c.ticker) });
   }
   return result;
 }
@@ -431,6 +437,7 @@ function buildHierarchy(records, rootName) {
       marketCap: r.marketCap,
       change: r.change,
       price: r.price,
+      mergedTickers: r.mergedTickers,
     });
   }
   return {
@@ -478,19 +485,32 @@ async function loadHeatmap(forceCsvRefresh) {
     const json = await res.json();
     if (!json.records || json.records.length === 0) throw new Error('빈 응답');
 
-    const metaByTicker = new Map(SP500_META.map(m => [normalizeTicker(m.ticker), m]));
+    // 실시간 데이터를 티커 기준으로 먼저 인덱싱해두고, S&P500 종목 목록(메타) 쪽을 기준으로 순회합니다.
+    // 이렇게 해야 Class A(대표 티커)를 기준으로 하나의 박스를 만들면서, 같은 그룹의 다른 클래스
+    // (예: GOOG)가 실시간 데이터에 있으면 그 시총만 더해줄 수 있습니다.
+    const liveByTicker = new Map(json.records.map(r => [normalizeTicker(r.ticker), r]));
     const matched = [];
-    for (const r of json.records) {
-      const meta = metaByTicker.get(normalizeTicker(r.ticker));
-      if (!meta) continue;
+    for (const meta of SP500_META) {
+      const primaryLive = liveByTicker.get(normalizeTicker(meta.ticker));
+      if (!primaryLive) continue; // 대표 티커 자체가 실시간 데이터에 없으면 이 종목은 스킵
+
+      let marketCap = primaryLive.marketCap || 0;
+      const mergedTickers = meta.mergedTickers || [meta.ticker];
+      for (const sibling of mergedTickers) {
+        if (normalizeTicker(sibling) === normalizeTicker(meta.ticker)) continue; // 자기 자신 제외
+        const siblingLive = liveByTicker.get(normalizeTicker(sibling));
+        if (siblingLive && siblingLive.marketCap != null) marketCap += siblingLive.marketCap;
+      }
+
       matched.push({
-        ticker: r.ticker,
-        name: meta.name || r.name,
+        ticker: meta.ticker,
+        name: meta.name || primaryLive.name,
         sector: meta.sector,
         subIndustry: meta.subIndustry,
-        marketCap: r.marketCap,
-        change: r.change,
-        price: r.price,
+        marketCap,
+        change: primaryLive.change,
+        price: primaryLive.price,
+        mergedTickers,
       });
     }
 
@@ -768,7 +788,7 @@ function render() {
       <div class="tt-name">${d.data.name} · ${d.data.full}</div>
       <div class="tt-row"><span>현재가</span><span>${d.data.price != null ? '$' + d.data.price.toFixed(2) : '-'}</span></div>
       <div class="tt-row"><span>등락률</span><span>${d.data.change >= 0 ? '+' : ''}${d.data.change.toFixed(2)}%</span></div>
-      <div class="tt-row"><span>시가총액</span><span>${formatUsd(d.data.marketCap)}</span></div>
+      <div class="tt-row"><span>시가총액</span><span>${formatUsd(d.data.marketCap)}${d.data.mergedTickers && d.data.mergedTickers.length > 1 ? ` (${d.data.mergedTickers.join('+')} 합산)` : ''}</span></div>
       <div class="tt-row"><span>서브 업종</span><span>${d.parent.data.name}</span></div>
       <div class="tt-row"><span>섹터</span><span>${d.parent.parent.data.name}</span></div>
     `;
