@@ -207,9 +207,9 @@
     <div class="subtitle">섹터 &gt; 업종 2단 그룹 · 박스 크기 = 시가총액 비중 · 색상 = 등락률</div>
     <div class="tabs" style="margin-top:10px;">
       <button class="tab active" data-market="ALL">전체</button>
-      <button class="tab" data-market="NYS">NYSE</button>
-      <button class="tab" data-market="NSQ">나스닥</button>
-      <button class="tab" data-market="AMX">아멕스</button>
+      <button class="tab" data-market="NYSE">NYSE</button>
+      <button class="tab" data-market="NASDAQ">나스닥</button>
+      <button class="tab" data-market="AMEX">아멕스</button>
       <select id="refresh-select" class="refresh-select">
         <option value="0">자동 새로고침 끔</option>
         <option value="1">1분마다</option>
@@ -246,22 +246,22 @@
 // ============================================================
 // 실데이터 프록시 (전용 Cloudflare Worker, naver-heatmap-proxy.js 배포본).
 // 기존 차트 프록시(?url=)와는 별개의 Worker이니, 새로 배포한 주소로 바꿔주세요.
-// ?market=ALL|NYS|NSQ|AMX
+// ?market=ALL|NYSE|NASDAQ|AMEX
 // ============================================================
 const PROXY_BASE = "https://stock-heatmap.semeecolon.workers.dev/";
-const PAGES = 3; // 시총 상위 3페이지(최대 300종목). 필요시 늘리세요 (Worker 쪽 MAX_PAGES=12).
+const PAGES = 3; // 시총 상위 3페이지(최대 300종목). 필요시 늘리세요 (Worker 쪽 MAX_PAGES=8).
 
 const MARKET_LABELS = {
   ALL: "전체",
-  NYS: "NYSE",
-  NSQ: "나스닥",
-  AMX: "아멕스",
+  NYSE: "NYSE",
+  NASDAQ: "나스닥",
+  AMEX: "아멕스",
 };
 
 document.getElementById('proxy-url-note').textContent = `${PROXY_BASE}?country=us&market=ALL&pages=${PAGES}`;
 
 // reutersIndustryName(업종) → GICS 스타일 대분류 섹터로 재매핑.
-// 지금까지 실제 응답(ALL/NYS/AMX)에서 관측된 업종명 기준으로 작성했습니다.
+// 지금까지 실제 응답(ALL/NYSE/AMEX)에서 관측된 업종명 기준으로 작성했습니다.
 // 목록에 없는 업종이 새로 나오면 자동으로 "기타"로 들어갑니다.
 const SECTOR_MAP = {
   "반도체": "기술", "반도체 장비 및 테스트": "기술", "소프트웨어": "기술",
